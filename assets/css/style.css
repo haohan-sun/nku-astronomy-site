@@ -1719,22 +1719,9 @@ body.is-collapsing main{
   width:6px;height:6px;flex:0 0 6px;border-radius:50%;
   background:var(--purple-2);box-shadow:0 0 10px rgba(196,115,214,.8);
 }
-body.lens-active .milkyway,
-body.lens-active .aurora,
-body.lens-active .bloom,
-body.lens-active .starchart,
-body.lens-active .orbits,
-body.lens-active .hero__orbit,
-body.lens-active .moon,
-body.lens-active .hero__frame,
-body.lens-active .hero__deco-mark{
-  transform-origin:center center;
-  will-change:translate,rotate,scale;
-}
-body.lens-active .hero,
-body.lens-active .section,
-body.lens-active .section--alt{will-change:background-position}
 #cursorGlow,#cursorRing{display:none!important}
+.lens-affected{transform-origin:center center;will-change:translate,rotate,scale}
+.lens-bg-affected{will-change:background-position}
 @media(max-width:1100px){
   .nav__links{gap:20px}
   .nav__lens{padding:6px 10px;font-size:10px}
@@ -1745,13 +1732,6 @@ body.lens-active .section--alt{will-change:background-position}
 @media(hover:none),(prefers-reduced-motion:reduce){
   .lens-overlay{display:none!important}
   .nav__lens{opacity:.58}
-  body.lens-active .milkyway,
-  body.lens-active .aurora,
-  body.lens-active .bloom,
-  body.lens-active .starchart,
-  body.lens-active .orbits,
-  body.lens-active .hero__orbit,
-  body.lens-active .moon,
-  body.lens-active .hero__frame,
-  body.lens-active .hero__deco-mark{will-change:auto}
+  .lens-affected,.lens-bg-affected{will-change:auto}
+  .lens-affected,.lens-bg-affected{will-change:auto}
 }

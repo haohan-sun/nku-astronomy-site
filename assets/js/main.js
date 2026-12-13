@@ -34,14 +34,31 @@
     function isActive() {
       return enabled && pointer.active && pointer.power > 0.02;
     }
+    function addLayer(el) {
+      if (!el || el.tagName === "CANVAS" || el.id === "lensOverlay") return;
+      for (var parent = el.parentElement; parent; parent = parent.parentElement) {
+        if (layers.indexOf(parent) !== -1) return;
+      }
+      layers = layers.filter(function (existing) { return !el.contains(existing); });
+      layers.push(el);
+    }
     function collectLayers() {
-      layers = $$(".milkyway,.aurora,.bloom,.starchart,.orbits,.hero__orbit,.moon,.hero__frame,.hero__deco-mark");
-      backgrounds = $$(".hero,.section,.section--alt");
+      layers = [];
+      backgrounds = [];
+      $$(".milkyway,.aurora,.bloom,.starchart,.orbits,.hero__orbit,.moon,.hero__frame,.hero__deco-mark,.sec-head,.scroll-hint__line,.tabs__panel").forEach(addLayer);
+      var all = $$("*");
+      all.forEach(function (el) {
+        if (el.tagName === "CANVAS" || el.id === "lensOverlay") return;
+        var style = window.getComputedStyle(el);
+        if (style.animationName && style.animationName !== "none") addLayer(el);
+        if (el !== document.body && style.animationName === "none" && style.backgroundImage && style.backgroundImage !== "none") backgrounds.push(el);
+      });
     }
     function clearLayer(el) {
       el.style.removeProperty("translate");
       el.style.removeProperty("rotate");
       el.style.removeProperty("scale");
+      el.classList.remove("lens-affected");
     }
     function clearOverlay() {
       if (!overlayCtx || !overlay) return;
@@ -60,7 +77,10 @@
     }
     function resetVisuals() {
       layers.forEach(clearLayer);
-      backgrounds.forEach(function (el) { el.style.backgroundPosition = ""; });
+      backgrounds.forEach(function (el) {
+        el.style.backgroundPosition = "";
+        el.classList.remove("lens-bg-affected");
+      });
       if (document.body) {
         document.body.classList.remove("lens-active");
         document.body.style.backgroundPosition = "";
@@ -258,6 +278,10 @@
     function updateLayers() {
       if (!isActive()) {
         layers.forEach(clearLayer);
+        backgrounds.forEach(function (el) {
+          el.style.backgroundPosition = "";
+          el.classList.remove("lens-bg-affected");
+        });
         if (document.body) {
           document.body.classList.remove("lens-active");
           document.body.style.backgroundPosition = "";
@@ -285,6 +309,7 @@
         var ty = distance > 0.001 ? dy / distance * shift * falloff : 0;
         var magnification = 1 + 0.105 * Math.exp(-(distance * distance) / (2.1 * E * E)) * falloff;
         var rotation = Math.sin(2 * Math.atan2(dy, dx)) * 1.8 * falloff;
+        el.classList.add("lens-affected");
         el.style.translate = tx.toFixed(1) + "px " + ty.toFixed(1) + "px";
         el.style.scale = magnification.toFixed(3);
         el.style.rotate = rotation.toFixed(2) + "deg";
@@ -301,8 +326,10 @@
         var falloff = 1 - smoothstep(E * 2.5, E * 5, distance);
         if (falloff <= 0.001) {
           el.style.backgroundPosition = "";
+          el.classList.remove("lens-bg-affected");
           return;
         }
+        el.classList.add("lens-bg-affected");
         var theta = (distance + Math.sqrt(distance * distance + 4 * E * E)) * 0.5;
         var shift = Math.min(E * 0.28, Math.max(0, theta - distance) * 0.18) * falloff;
         var bx = distance > 0.001 ? dx / distance * shift : 0;
@@ -441,6 +468,17 @@
         resizeOverlay();
       }
       collectLayers();
+      if (window.MutationObserver && document.body) {
+        var layerObserver = new MutationObserver(function (records) {
+          for (var i = 0; i < records.length; i++) {
+            if (records[i].addedNodes && records[i].addedNodes.length) {
+              collectLayers();
+              break;
+            }
+          }
+        });
+        layerObserver.observe(document.body, { childList: true, subtree: true });
+      }
       updateToggle();
 
       var toggle = $("#lens-toggle");
