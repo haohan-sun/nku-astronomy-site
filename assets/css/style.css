@@ -1735,6 +1735,8 @@ body.lens-active .hero,
 body.lens-active .section,
 body.lens-active .section--alt{will-change:background-position}
 #cursorGlow,#cursorRing{display:none!important}
+.lens-affected{transform-origin:center center;will-change:translate,rotate,scale}
+.lens-bg-affected{will-change:background-position}
 @media(max-width:1100px){
   .nav__links{gap:20px}
   .nav__lens{padding:6px 10px;font-size:10px}
@@ -1745,6 +1747,7 @@ body.lens-active .section--alt{will-change:background-position}
 @media(hover:none),(prefers-reduced-motion:reduce){
   .lens-overlay{display:none!important}
   .nav__lens{opacity:.58}
+  .lens-affected,.lens-bg-affected{will-change:auto}
   body.lens-active .milkyway,
   body.lens-active .aurora,
   body.lens-active .bloom,
