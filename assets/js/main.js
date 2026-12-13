@@ -7,7 +7,7 @@
 
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var $ = function (sel, ctx) { return (ctx || document).querySelector(sel); };
-  var $ = function (sel, ctx) { return Array.prototype.slice.call((ctx || document).querySelectorAll(sel)); };
+  var $$ = function (sel, ctx) { return Array.prototype.slice.call((ctx || document).querySelectorAll(sel)); };
 
   /* -------------------------------------------------------- 全站引力透镜 */
   var lensEngine = (function () {
@@ -17,6 +17,7 @@
     var pointer = { x: 0, y: 0, tx: 0, ty: 0, power: 0, active: false, initialized: false };
     var canvases = [];
     var layers = [];
+    var backgrounds = [];
     var overlay = null, overlayCtx = null, overlayDpr = 1;
     var raf = null, lastFrame = 0;
 
@@ -34,7 +35,8 @@
       return enabled && pointer.active && pointer.power > 0.02;
     }
     function collectLayers() {
-      layers = $(".milkyway,.aurora,.bloom,.starchart,.orbits,.hero__orbit,.moon,.hero__frame,.hero__deco-mark");
+      layers = $$(".milkyway,.aurora,.bloom,.starchart,.orbits,.hero__orbit,.moon,.hero__frame,.hero__deco-mark");
+      backgrounds = $$(".hero,.section,.section--alt");
     }
     function clearLayer(el) {
       el.style.removeProperty("translate");
@@ -58,6 +60,7 @@
     }
     function resetVisuals() {
       layers.forEach(clearLayer);
+      backgrounds.forEach(function (el) { el.style.backgroundPosition = ""; });
       if (document.body) {
         document.body.classList.remove("lens-active");
         document.body.style.backgroundPosition = "";
@@ -136,8 +139,8 @@
       var E = baseRadius() * pointer.power * pixelScale;
       if (E < 1) return;
 
-      var outRadius = E * 1.75;
-      var sourceRadius = E * 2.15;
+      var outRadius = E * 1.85;
+      var sourceRadius = E * 3.25;
       var lensX = (pointer.x - rect.left) * sx;
       var lensY = (pointer.y - rect.top) * sy;
       if (pointer.x < rect.left - outRadius / sx ||
@@ -173,7 +176,7 @@
       }
       var output = entry.ctx.createImageData(outW, outH);
       var dst = output.data;
-      var core = E * 0.25;
+      var core = E * 0.30;
       var e2 = E * E;
       var blendStart = outRadius * 0.78;
 
@@ -200,7 +203,7 @@
           }
 
           /* 与个人主页相同的点质量透镜方程，中心采用有限核避免像素奇点。 */
-          var factor = 1 - e2 / (r2 + core * core);
+          var factor = 1 - e2 / Math.max(r2, core * core);
           var sampleX = lensX + dx * factor - srcX0 - 0.5;
           var sampleY = lensY + dy * factor - srcY0 - 0.5;
           if (sampleX < 0 || sampleY < 0 || sampleX > srcW - 1 || sampleY > srcH - 1) {
@@ -285,6 +288,26 @@
         el.style.translate = tx.toFixed(1) + "px " + ty.toFixed(1) + "px";
         el.style.scale = magnification.toFixed(3);
         el.style.rotate = rotation.toFixed(2) + "deg";
+      });
+      backgrounds.forEach(function (el) {
+        var rect = el.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) {
+          el.style.backgroundPosition = "";
+          return;
+        }
+        var dx = rect.left + rect.width * 0.5 - pointer.x;
+        var dy = rect.top + rect.height * 0.5 - pointer.y;
+        var distance = Math.sqrt(dx * dx + dy * dy);
+        var falloff = 1 - smoothstep(E * 2.5, E * 5, distance);
+        if (falloff <= 0.001) {
+          el.style.backgroundPosition = "";
+          return;
+        }
+        var theta = (distance + Math.sqrt(distance * distance + 4 * E * E)) * 0.5;
+        var shift = Math.min(E * 0.28, Math.max(0, theta - distance) * 0.18) * falloff;
+        var bx = distance > 0.001 ? dx / distance * shift : 0;
+        var by = distance > 0.001 ? dy / distance * shift : 0;
+        el.style.backgroundPosition = bx.toFixed(1) + "px " + by.toFixed(1) + "px";
       });
       if (document.body) {
         var bx = (pointer.x - window.innerWidth * 0.5) * 0.025 * pointer.power;
