@@ -1731,6 +1731,9 @@ body.lens-active .hero__deco-mark{
   transform-origin:center center;
   will-change:translate,rotate,scale;
 }
+body.lens-active .hero,
+body.lens-active .section,
+body.lens-active .section--alt{will-change:background-position}
 #cursorGlow,#cursorRing{display:none!important}
 @media(max-width:1100px){
   .nav__links{gap:20px}
