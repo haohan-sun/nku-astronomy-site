@@ -278,6 +278,10 @@
     function updateLayers() {
       if (!isActive()) {
         layers.forEach(clearLayer);
+        backgrounds.forEach(function (el) {
+          el.style.backgroundPosition = "";
+          el.classList.remove("lens-bg-affected");
+        });
         if (document.body) {
           document.body.classList.remove("lens-active");
           document.body.style.backgroundPosition = "";
