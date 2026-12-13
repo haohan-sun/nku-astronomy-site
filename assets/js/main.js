@@ -7,7 +7,460 @@
 
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var $ = function (sel, ctx) { return (ctx || document).querySelector(sel); };
-  var $$ = function (sel, ctx) { return Array.prototype.slice.call((ctx || document).querySelectorAll(sel)); };
+  var $ = function (sel, ctx) { return Array.prototype.slice.call((ctx || document).querySelectorAll(sel)); };
+
+  /* -------------------------------------------------------- 全站引力透镜 */
+  var lensEngine = (function () {
+    var reduced = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: reduceMotion };
+    var fine = window.matchMedia ? window.matchMedia("(any-pointer: fine)") : { matches: true };
+    var enabled = !reduced.matches && fine.matches;
+    var pointer = { x: 0, y: 0, tx: 0, ty: 0, power: 0, active: false, initialized: false };
+    var canvases = [];
+    var layers = [];
+    var overlay = null, overlayCtx = null, overlayDpr = 1;
+    var raf = null, lastFrame = 0;
+
+    function baseRadius() {
+      return Math.min(68, Math.max(39, window.innerWidth * 0.047));
+    }
+    function clamp(value, low, high) {
+      return Math.max(low, Math.min(high, value));
+    }
+    function smoothstep(edge0, edge1, value) {
+      var t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
+      return t * t * (3 - 2 * t);
+    }
+    function isActive() {
+      return enabled && pointer.active && pointer.power > 0.02;
+    }
+    function collectLayers() {
+      layers = $(".milkyway,.aurora,.bloom,.starchart,.orbits,.hero__orbit,.moon,.hero__frame,.hero__deco-mark");
+    }
+    function clearLayer(el) {
+      el.style.removeProperty("translate");
+      el.style.removeProperty("rotate");
+      el.style.removeProperty("scale");
+    }
+    function clearOverlay() {
+      if (!overlayCtx || !overlay) return;
+      overlayCtx.setTransform(overlayDpr, 0, 0, overlayDpr, 0, 0);
+      overlayCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    }
+    function restoreBase(entry) {
+      if (!entry || !entry.warped) return;
+      var ctx = entry.ctx;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, entry.canvas.width, entry.canvas.height);
+      ctx.drawImage(entry.base, 0, 0);
+      ctx.restore();
+      entry.warped = false;
+    }
+    function resetVisuals() {
+      layers.forEach(clearLayer);
+      if (document.body) {
+        document.body.classList.remove("lens-active");
+        document.body.style.backgroundPosition = "";
+      }
+      clearOverlay();
+      canvases.forEach(function (entry) { restoreBase(entry); });
+    }
+    function findCanvas(canvas) {
+      for (var i = 0; i < canvases.length; i++) {
+        if (canvases[i].canvas === canvas) return canvases[i];
+      }
+      return null;
+    }
+    function makeCanvasEntry(canvas, ctx) {
+      var base = document.createElement("canvas");
+      base.width = canvas.width;
+      base.height = canvas.height;
+      var baseCtx;
+      try {
+        baseCtx = base.getContext("2d", { willReadFrequently: true });
+      } catch (e) {
+        baseCtx = base.getContext("2d");
+      }
+      var entry = {
+        canvas: canvas,
+        ctx: ctx,
+        base: base,
+        baseCtx: baseCtx,
+        continuous: false,
+        dirty: false,
+        warped: false,
+        failed: false,
+        lastRender: 0
+      };
+      canvases.push(entry);
+      return entry;
+    }
+    function resizeEntry(entry) {
+      if (entry.base.width === entry.canvas.width && entry.base.height === entry.canvas.height) return;
+      entry.base.width = entry.canvas.width;
+      entry.base.height = entry.canvas.height;
+      try {
+        entry.baseCtx = entry.base.getContext("2d", { willReadFrequently: true });
+      } catch (e) {
+        entry.baseCtx = entry.base.getContext("2d");
+      }
+      entry.warped = false;
+      entry.dirty = true;
+      entry.lastRender = 0;
+    }
+    function captureCanvas(entry) {
+      resizeEntry(entry);
+      entry.baseCtx.setTransform(1, 0, 0, 1, 0, 0);
+      entry.baseCtx.clearRect(0, 0, entry.base.width, entry.base.height);
+      entry.baseCtx.drawImage(entry.canvas, 0, 0);
+      entry.warped = false;
+      entry.dirty = true;
+    }
+    function renderCanvas(entry, now, force) {
+      if (!entry || entry.failed || !entry.canvas.width || !entry.canvas.height) return;
+      var active = isActive();
+      if (!active) {
+        restoreBase(entry);
+        entry.dirty = false;
+        return;
+      }
+      if (!force && !entry.continuous && !entry.dirty) return;
+      if (!force && now - entry.lastRender < 33) return;
+
+      var canvas = entry.canvas;
+      var rect = canvas.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return;
+      var sx = canvas.width / rect.width;
+      var sy = canvas.height / rect.height;
+      var pixelScale = Math.sqrt(sx * sy);
+      var E = baseRadius() * pointer.power * pixelScale;
+      if (E < 1) return;
+
+      var outRadius = E * 1.75;
+      var sourceRadius = E * 2.15;
+      var lensX = (pointer.x - rect.left) * sx;
+      var lensY = (pointer.y - rect.top) * sy;
+      if (pointer.x < rect.left - outRadius / sx ||
+          pointer.x > rect.right + outRadius / sx ||
+          pointer.y < rect.top - outRadius / sy ||
+          pointer.y > rect.bottom + outRadius / sy) {
+        restoreBase(entry);
+        entry.dirty = false;
+        return;
+      }
+
+      var outX0 = Math.max(0, Math.floor(lensX - outRadius));
+      var outY0 = Math.max(0, Math.floor(lensY - outRadius));
+      var outX1 = Math.min(canvas.width, Math.ceil(lensX + outRadius));
+      var outY1 = Math.min(canvas.height, Math.ceil(lensY + outRadius));
+      var srcX0 = Math.max(0, Math.floor(lensX - sourceRadius));
+      var srcY0 = Math.max(0, Math.floor(lensY - sourceRadius));
+      var srcX1 = Math.min(canvas.width, Math.ceil(lensX + sourceRadius));
+      var srcY1 = Math.min(canvas.height, Math.ceil(lensY + sourceRadius));
+      var outW = outX1 - outX0;
+      var outH = outY1 - outY0;
+      var srcW = srcX1 - srcX0;
+      var srcH = srcY1 - srcY0;
+      if (outW < 2 || outH < 2 || srcW < 2 || srcH < 2) return;
+
+      restoreBase(entry);
+      var source;
+      try {
+        source = entry.baseCtx.getImageData(srcX0, srcY0, srcW, srcH).data;
+      } catch (e) {
+        entry.failed = true;
+        return;
+      }
+      var output = entry.ctx.createImageData(outW, outH);
+      var dst = output.data;
+      var core = E * 0.25;
+      var e2 = E * E;
+      var blendStart = outRadius * 0.78;
+
+      for (var y = 0; y < outH; y++) {
+        var py = outY0 + y;
+        var dy = py + 0.5 - lensY;
+        for (var x = 0; x < outW; x++) {
+          var px = outX0 + x;
+          var dx = px + 0.5 - lensX;
+          var r2 = dx * dx + dy * dy;
+          var r = Math.sqrt(r2);
+          var weight = 1 - smoothstep(blendStart, outRadius, r);
+          var originalX = px - srcX0;
+          var originalY = py - srcY0;
+          var originalIndex = (originalY * srcW + originalX) * 4;
+          var outIndex = (y * outW + x) * 4;
+
+          if (weight <= 0) {
+            dst[outIndex] = source[originalIndex];
+            dst[outIndex + 1] = source[originalIndex + 1];
+            dst[outIndex + 2] = source[originalIndex + 2];
+            dst[outIndex + 3] = source[originalIndex + 3];
+            continue;
+          }
+
+          /* 与个人主页相同的点质量透镜方程，中心采用有限核避免像素奇点。 */
+          var factor = 1 - e2 / (r2 + core * core);
+          var sampleX = lensX + dx * factor - srcX0 - 0.5;
+          var sampleY = lensY + dy * factor - srcY0 - 0.5;
+          if (sampleX < 0 || sampleY < 0 || sampleX > srcW - 1 || sampleY > srcH - 1) {
+            dst[outIndex] = source[originalIndex];
+            dst[outIndex + 1] = source[originalIndex + 1];
+            dst[outIndex + 2] = source[originalIndex + 2];
+            dst[outIndex + 3] = source[originalIndex + 3];
+            continue;
+          }
+
+          var ix = Math.floor(sampleX);
+          var iy = Math.floor(sampleY);
+          var ix1 = Math.min(ix + 1, srcW - 1);
+          var iy1 = Math.min(iy + 1, srcH - 1);
+          var fx = sampleX - ix;
+          var fy = sampleY - iy;
+          var i00 = (iy * srcW + ix) * 4;
+          var i10 = (iy * srcW + ix1) * 4;
+          var i01 = (iy1 * srcW + ix) * 4;
+          var i11 = (iy1 * srcW + ix1) * 4;
+          var w00 = (1 - fx) * (1 - fy);
+          var w10 = fx * (1 - fy);
+          var w01 = (1 - fx) * fy;
+          var w11 = fx * fy;
+
+          var red = source[i00] * w00 + source[i10] * w10 + source[i01] * w01 + source[i11] * w11;
+          var green = source[i00 + 1] * w00 + source[i10 + 1] * w10 + source[i01 + 1] * w01 + source[i11 + 1] * w11;
+          var blue = source[i00 + 2] * w00 + source[i10 + 2] * w10 + source[i01 + 2] * w01 + source[i11 + 2] * w11;
+          var alpha = source[i00 + 3] * w00 + source[i10 + 3] * w10 + source[i01 + 3] * w01 + source[i11 + 3] * w11;
+
+          dst[outIndex] = source[originalIndex] + (red - source[originalIndex]) * weight;
+          dst[outIndex + 1] = source[originalIndex + 1] + (green - source[originalIndex + 1]) * weight;
+          dst[outIndex + 2] = source[originalIndex + 2] + (blue - source[originalIndex + 2]) * weight;
+          dst[outIndex + 3] = source[originalIndex + 3] + (alpha - source[originalIndex + 3]) * weight;
+        }
+      }
+
+      entry.ctx.putImageData(output, outX0, outY0);
+      entry.warped = true;
+      entry.dirty = false;
+      entry.lastRender = now;
+    }
+    function applyCanvas(canvas, ctx, continuous) {
+      if (!canvas || !ctx) return;
+      var entry = findCanvas(canvas) || makeCanvasEntry(canvas, ctx);
+      entry.ctx = ctx;
+      entry.continuous = !!continuous;
+      captureCanvas(entry);
+      if (isActive()) renderCanvas(entry, performance.now(), true);
+      if (entry.continuous && isActive()) wake();
+    }
+    function updateLayers() {
+      if (!isActive()) {
+        layers.forEach(clearLayer);
+        if (document.body) {
+          document.body.classList.remove("lens-active");
+          document.body.style.backgroundPosition = "";
+        }
+        return;
+      }
+      var E = baseRadius() * pointer.power;
+      layers.forEach(function (el) {
+        var rect = el.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) {
+          clearLayer(el);
+          return;
+        }
+        var dx = rect.left + rect.width * 0.5 - pointer.x;
+        var dy = rect.top + rect.height * 0.5 - pointer.y;
+        var distance = Math.sqrt(dx * dx + dy * dy);
+        var falloff = 1 - smoothstep(E * 3, E * 5, distance);
+        if (falloff <= 0.001) {
+          clearLayer(el);
+          return;
+        }
+        var theta = (distance + Math.sqrt(distance * distance + 4 * E * E)) * 0.5;
+        var shift = Math.min(E * 0.62, Math.max(0, theta - distance) * 0.36);
+        var tx = distance > 0.001 ? dx / distance * shift * falloff : 0;
+        var ty = distance > 0.001 ? dy / distance * shift * falloff : 0;
+        var magnification = 1 + 0.105 * Math.exp(-(distance * distance) / (2.1 * E * E)) * falloff;
+        var rotation = Math.sin(2 * Math.atan2(dy, dx)) * 1.8 * falloff;
+        el.style.translate = tx.toFixed(1) + "px " + ty.toFixed(1) + "px";
+        el.style.scale = magnification.toFixed(3);
+        el.style.rotate = rotation.toFixed(2) + "deg";
+      });
+      if (document.body) {
+        var bx = (pointer.x - window.innerWidth * 0.5) * 0.025 * pointer.power;
+        var by = (pointer.y - window.innerHeight * 0.5) * 0.025 * pointer.power;
+        document.body.classList.add("lens-active");
+        document.body.style.backgroundPosition =
+          bx.toFixed(1) + "px " + by.toFixed(1) + "px, " +
+          (bx * 0.7).toFixed(1) + "px " + (by * 0.7).toFixed(1) + "px, " +
+          (bx * 1.15).toFixed(1) + "px " + (by * 1.15).toFixed(1) + "px, " +
+          (bx * 0.5).toFixed(1) + "px " + (by * 0.5).toFixed(1) + "px";
+      }
+    }
+    function resizeOverlay() {
+      if (!overlay || !overlayCtx) return;
+      overlayDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      overlay.width = Math.round(window.innerWidth * overlayDpr);
+      overlay.height = Math.round(window.innerHeight * overlayDpr);
+      overlay.style.width = window.innerWidth + "px";
+      overlay.style.height = window.innerHeight + "px";
+      overlayCtx.setTransform(overlayDpr, 0, 0, overlayDpr, 0, 0);
+    }
+    function drawOverlay() {
+      if (!overlay || !overlayCtx) return;
+      overlayCtx.setTransform(overlayDpr, 0, 0, overlayDpr, 0, 0);
+      overlayCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      if (!isActive()) return;
+      var radius = baseRadius() * pointer.power;
+      var glow = overlayCtx.createRadialGradient(pointer.x, pointer.y, 0, pointer.x, pointer.y, radius * 1.55);
+      glow.addColorStop(0, "rgba(178,139,238," + (0.055 * pointer.power) + ")");
+      glow.addColorStop(0.58, "rgba(178,139,238," + (0.025 * pointer.power) + ")");
+      glow.addColorStop(1, "rgba(178,139,238,0)");
+      overlayCtx.fillStyle = glow;
+      overlayCtx.beginPath();
+      overlayCtx.arc(pointer.x, pointer.y, radius * 1.55, 0, Math.PI * 2);
+      overlayCtx.fill();
+      overlayCtx.strokeStyle = "rgba(232,218,255," + (0.22 * pointer.power) + ")";
+      overlayCtx.lineWidth = 1;
+      overlayCtx.beginPath();
+      overlayCtx.arc(pointer.x, pointer.y, radius, 0, Math.PI * 2);
+      overlayCtx.stroke();
+      overlayCtx.strokeStyle = "rgba(174,136,228," + (0.11 * pointer.power) + ")";
+      overlayCtx.setLineDash([3, 8]);
+      overlayCtx.beginPath();
+      overlayCtx.ellipse(pointer.x, pointer.y, radius * 1.34, radius * 1.16, -0.16, 0, Math.PI * 2);
+      overlayCtx.stroke();
+      overlayCtx.setLineDash([]);
+    }
+    function updateToggle() {
+      var toggle = $("#lens-toggle");
+      var label = $("#lens-text");
+      if (toggle) {
+        toggle.setAttribute("aria-pressed", String(enabled));
+        toggle.disabled = !!reduced.matches || !fine.matches;
+        toggle.title = toggle.disabled ? "当前设备或系统减少动态效果，透镜交互已停用" : "切换全站引力透镜";
+      }
+      if (label) label.textContent = enabled ? "引力透镜 / 开启" : "引力透镜 / 关闭";
+    }
+    function resetAll() {
+      pointer.power = 0;
+      resetVisuals();
+    }
+    function frame(now) {
+      raf = null;
+      var dt = lastFrame ? Math.min(64, now - lastFrame) : 16;
+      lastFrame = now;
+      var target = enabled && pointer.active ? 1 : 0;
+      var k = 1 - Math.exp(-dt / 85);
+      if (pointer.initialized) {
+        pointer.x += (pointer.tx - pointer.x) * k;
+        pointer.y += (pointer.ty - pointer.y) * k;
+      }
+      pointer.power += (target - pointer.power) * k;
+      if (Math.abs(pointer.power - target) < 0.001) pointer.power = target;
+
+      updateLayers();
+      drawOverlay();
+      for (var i = 0; i < canvases.length; i++) {
+        var entry = canvases[i];
+        if (entry.continuous || (entry.warped && !isActive())) renderCanvas(entry, now, false);
+      }
+
+      if ((!pointer.active || !enabled) && pointer.power < 0.002) {
+        pointer.power = 0;
+        resetVisuals();
+        raf = null;
+        lastFrame = 0;
+        return;
+      }
+      raf = requestAnimationFrame(frame);
+    }
+    function wake() {
+      if (!raf && enabled && fine.matches && !reduced.matches) {
+        lastFrame = 0;
+        raf = requestAnimationFrame(frame);
+      }
+    }
+    function trackPointer(event) {
+      if (event.pointerType === "touch") return;
+      pointer.tx = event.clientX;
+      pointer.ty = event.clientY;
+      if (!pointer.initialized) {
+        pointer.x = pointer.tx;
+        pointer.y = pointer.ty;
+        pointer.initialized = true;
+      }
+      pointer.active = true;
+      wake();
+    }
+    function leavePointer() {
+      pointer.active = false;
+      wake();
+    }
+    function handleCapabilityChange() {
+      enabled = !reduced.matches && fine.matches;
+      updateToggle();
+      if (!enabled) {
+        pointer.active = false;
+        resetAll();
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = null;
+        }
+      } else {
+        wake();
+      }
+    }
+    function init() {
+      overlay = $("#lensOverlay");
+      if (overlay && overlay.getContext) {
+        overlayCtx = overlay.getContext("2d");
+        resizeOverlay();
+      }
+      collectLayers();
+      updateToggle();
+
+      var toggle = $("#lens-toggle");
+      if (toggle) {
+        toggle.addEventListener("click", function () {
+          if (toggle.disabled) return;
+          enabled = !enabled;
+          updateToggle();
+          if (enabled) wake();
+          else wake();
+        });
+      }
+      window.addEventListener("pointermove", trackPointer, { passive: true, capture: true });
+      document.documentElement.addEventListener("pointerleave", leavePointer);
+      window.addEventListener("blur", leavePointer);
+      window.addEventListener("resize", resizeOverlay, { passive: true });
+      if (reduced.addEventListener) reduced.addEventListener("change", handleCapabilityChange);
+      else if (reduced.addListener) reduced.addListener(handleCapabilityChange);
+      if (fine.addEventListener) fine.addEventListener("change", handleCapabilityChange);
+      else if (fine.addListener) fine.addListener(handleCapabilityChange);
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden && raf) {
+          cancelAnimationFrame(raf);
+          raf = null;
+        } else if (!document.hidden) {
+          wake();
+        }
+      });
+
+      var simCanvas = $("#suyi-canvas");
+      if (simCanvas && simCanvas.getContext) applyCanvas(simCanvas, simCanvas.getContext("2d"), true);
+    }
+    return {
+      init: init,
+      applyCanvas: applyCanvas,
+      isActive: isActive
+    };
+  })();
+
+  function initGravitationalLens() {
+    lensEngine.init();
+  }
+
 
   /* ---------------------------------------------------------------- 1. 星空 */
   function initSky() {
@@ -126,10 +579,16 @@
           }
         }
       }
+      if (window.NKAAGravitationalLens) window.NKAAGravitationalLens.applyCanvas(canvas, ctx);
     }
 
+    var lastLensDraw = 0;
     function loop(time) {
-      if (visible && !document.hidden) draw(time);
+      var lensActive = window.NKAAGravitationalLens && window.NKAAGravitationalLens.isActive();
+      if (visible && !document.hidden && (!lensActive || time - lastLensDraw >= 33)) {
+        draw(time);
+        if (lensActive) lastLensDraw = time;
+      }
       raf = requestAnimationFrame(loop);
     }
 
@@ -1873,10 +2332,16 @@
 
       ctx.restore();
       if (hole) drawHoleFx(time);
+      if (window.NKAAGravitationalLens) window.NKAAGravitationalLens.applyCanvas(canvas, ctx);
     }
 
+    var lastLensDraw = 0;
     function loop(time) {
-      if (!document.hidden) draw(time);
+      var lensActive = window.NKAAGravitationalLens && window.NKAAGravitationalLens.isActive();
+      if (!document.hidden && (!lensActive || time - lastLensDraw >= 33)) {
+        draw(time);
+        if (lensActive) lastLensDraw = time;
+      }
       raf = requestAnimationFrame(loop);
     }
 
@@ -2165,10 +2630,16 @@
         ctx.drawImage(sprite, head[0] - s / 2, head[1] - s / 2, s, s);
       }
       ctx.globalAlpha = 1;
+      if (window.NKAAGravitationalLens) window.NKAAGravitationalLens.applyCanvas(canvas, ctx);
     }
 
+    var lastLensDraw = 0;
     function loop(time) {
-      if (!document.hidden) draw(time);
+      var lensActive = window.NKAAGravitationalLens && window.NKAAGravitationalLens.isActive();
+      if (!document.hidden && (!lensActive || time - lastLensDraw >= 33)) {
+        draw(time);
+        if (lensActive) lastLensDraw = time;
+      }
       raf = requestAnimationFrame(loop);
     }
 
@@ -2488,8 +2959,7 @@
 
     initNav();
     initReveal();
-    initGlow();
-    initCursorRing();
+    initGravitationalLens();
     initSkyNote();
     initNavTabs();
     initLightbox();
