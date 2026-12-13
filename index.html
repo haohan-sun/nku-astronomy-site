@@ -14,17 +14,14 @@
 <meta property="og:title" content="南开大学天文协会">
 <meta property="og:description" content="1996 年由苏宜教授指导创立，2026 年三十周年。">
 <meta property="og:image" content="assets/img/og-cover.png">
-<link rel="stylesheet" href="assets/css/style.css?v=20261213-lens1">
+<link rel="stylesheet" href="assets/css/style.css?v=20261213-optical2">
 <script>document.documentElement.classList.add("js");</script>
 </head>
 <body id="top">
 <a class="skip" href="#main">跳到主要内容</a>
 <div class="page-frame" aria-hidden="true"></div>
 <div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
-
-
 <canvas id="skyField" class="sky-field" aria-hidden="true"></canvas>
-<canvas id="lensOverlay" class="lens-overlay" aria-hidden="true"></canvas>
 <div class="milkyway" aria-hidden="true"></div>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
 <div class="bloom" aria-hidden="true"></div>
@@ -55,7 +52,7 @@
       <a href="#gallery">画廊</a>
       <a href="#links">导航</a>
       <a class="nav__cta" href="#contact">联系我们</a>
-      <button class="nav__lens" id="lens-toggle" type="button" aria-pressed="true"><span class="live-dot" aria-hidden="true"></span><span id="lens-text">引力透镜 / 开启</span></button>
+      <button class="nav__lens" id="lens-toggle" type="button" aria-pressed="true"><span id="lens-text">引力透镜 / 开启</span></button>
       <span class="nav__note">1996—2026<br>南开大学 八里台 津南</span>
     </nav>
     <button class="burger" id="burger" aria-label="打开导航菜单" aria-expanded="false" aria-controls="navLinks">
@@ -796,9 +793,10 @@
 
 <script src="assets/js/suyi-data.js?v=20261025"></script>
 <script src="assets/js/suyi-ephemeris.js?v=20261025"></script>
-<script src="assets/js/suyi-orbit.js?v=20261213-lens1"></script>
+<script src="assets/js/suyi-orbit.js?v=20261025"></script>
 <script src="assets/js/data.js?v=20261025"></script>
-<script src="assets/js/main.js?v=20261213-lens1"></script>
+<script src="assets/js/sky-lens.js?v=20261213-optical2"></script>
+<script src="assets/js/main.js?v=20261213-optical2"></script>
 <script src="assets/js/anka-chat.js?v=20261025d"></script>
 </body>
 </html>
