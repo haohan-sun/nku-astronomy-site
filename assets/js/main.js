@@ -51,7 +51,7 @@
         if (el.tagName === "CANVAS" || el.id === "lensOverlay") return;
         var style = window.getComputedStyle(el);
         if (style.animationName && style.animationName !== "none") addLayer(el);
-        if (el !== document.body && style.backgroundImage && style.backgroundImage !== "none") backgrounds.push(el);
+        if (el !== document.body && style.animationName === "none" && style.backgroundImage && style.backgroundImage !== "none") backgrounds.push(el);
       });
     }
     function clearLayer(el) {
